@@ -169,7 +169,7 @@ assert(quickSaveAt > 0 && quickAiAt > quickSaveAt, '질문바로 자동 저장�
 assert(quickJs.includes('당신은 30년 경력 명리학·자미두수·타로 통합 상담사 천운입니다.'), '질문바로 프롬프트는 그대로여야 함');
 // 2026-12: 기본 사주 풀이를 살리려고 스레드 길이 규칙을 500자 한도 안에서 넓혔다.
 assert(quickJs.includes('전체 공백 포함 470~495자'), '질문바로 스레드 답변은 500자 한도 안에서 최대한 써야 함');
-assert(quickJs.includes('250자 안팎'), '스레드 답변에서도 기본 사주 풀이가 절반 이상이어야 함');
+assert(quickJs.includes('전체의 절반 이상이어야 하고'), '스레드 답변에서도 기본 사주 풀이가 절반 이상이어야 함');
 assert(publicIndexHtml.includes('<button type="button" id="keyModeBtn" class="keytoggle" onclick="toggleKeyMode()" title="무료키 / 유료키 전환">무료키</button>'), '무료키/⚡유료키 토글은 그대로여야 함');
 assert(publicIndexHtml.includes('saveConsultDraft();'), '기존 상담 초안 자동 보존은 그대로여야 함');
 

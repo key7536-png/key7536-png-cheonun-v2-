@@ -41,7 +41,8 @@ for (let i = 1; i < sections.length; i++) {
   assert(sections[i - 1] < sections[i], '답변 구성은 기본 사주 → 자미두수 → 타로 → 종합 순서여야 함');
 }
 assert(quick.includes('스레드 댓글 500자 제한'), '스레드 댓글 500자 제한을 지켜야 함');
-assert(quick.includes('250자 안팎'), '스레드 형식에서도 사주 풀이에 절반 이상을 써야 함');
+assert(quick.includes('문단별 글자 수를 이렇게 맞출 것'), '스레드 형식은 문단별 글자 예산으로 500자 안에 맞춰야 함');
+assert(quick.includes('_threadFitPrompt'), '500자를 넘긴 답변은 480자 안으로 한 번 더 줄여야 함');
 assert(quick.includes('600~800자'), 'DM 형식에서는 사주 풀이를 600~800자로 써야 함');
 assert(quick.includes('_sajuFacts'), '질문바로도 사주 확정 자료를 근거로 써야 함');
 assert(quick.includes('중간에 끊긴 문장으로 답변을 마치면 실패'), '답변을 문장 중간에 끊지 않도록 지시해야 함');

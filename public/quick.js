@@ -255,8 +255,9 @@ if (typeof window !== 'undefined') {
     const monthsAhead = [1, 2, 3].map(k => (today.getMonth() + k) % 12 + 1 + '월').join('·');
     const facts = _sajuFacts(saju);
     const lengthRule = thread
-      ? '• 전체 공백 포함 470~495자. 절대 500자를 넘기지 말 것(스레드 댓글 500자 제한).\n'
-        + '• 그래도 기본 사주 풀이(2번)에 전체의 절반 이상(250자 안팎)을 쓸 것. 그만큼 공감·자미두수·타로는 한 문장씩으로 줄이고, 이렇게 줄여도 사주 풀이는 절대 줄이지 말 것.\n'
+      ? '• 전체 공백 포함 470~495자. 500자를 넘기면 스레드에 못 올리니 절대 넘기지 말 것 — 넘칠 것 같으면 사주가 아니라 다른 부분을 깎을 것.\n'
+        + '• 문단별 글자 수를 이렇게 맞출 것: ①공감 40자 ②기본 사주(일간·오행) 200자 ③지금 대운·세운 90자 ④자미두수 55자 ⑤타로 60자 ⑥종합·응원 55자. 합쳐 500자를 넘지 않게.\n'
+        + '• 기본 사주(2번·3번)가 전체의 절반 이상이어야 하고, 자미두수·타로는 각각 한 문장으로 압축할 것.\n'
         + '• 4~6개의 짧은 문단, 문단마다 1~2문장, 문단 사이 빈 줄.'
       : '• 전체 공백 포함 1,300~1,700자. 7~9개의 문단, 문단마다 2~4문장, 문단 사이 빈 줄.\n'
         + '• 그중 기본 사주 풀이(2번)에 600~800자를 쓸 것 — 이 답변에서 가장 길고 자세한 부분이어야 해요.';
@@ -302,6 +303,22 @@ ${lengthRule}
 ${HONEST_STYLE_RULES}${SPEAK_TONE_RULES}`;
   }
 
+
+  // 스레드 댓글은 500자 제한 — 넘겨 나온 답변은 사주 풀이를 살린 채로 한 번 더 줄인다.
+  function _threadFitPrompt(answer) {
+    return `아래 상담 답변은 스레드(Threads) 댓글에 올릴 글인데 500자 제한을 넘었습니다. 480자 이내로 줄여 주세요.
+
+━━━ 줄이는 규칙 ━━━
+• 기본 사주 풀이(일간과 일주, 오행 균형, 지금 대운·세운)는 내용을 그대로 살릴 것 — 이 부분이 가장 중요하니 여기서는 문장만 다듬고 근거는 빼지 마세요.
+• 줄일 곳은 인사·공감, 자미두수, 타로 설명, 마지막 응원이에요. 자미두수와 타로는 각각 한 문장으로 압축하세요.
+• 말투는 그대로 해요체("~요/~예요/~거든요")로, "~다/~합니다"로 끝내지 말 것.
+• 번호·제목·따옴표·[말풍선] 없이 문단으로만. 반드시 완결된 문장으로 끝낼 것.
+• 결과는 480자를 넘지 않아야 합니다. 넘으면 다시 줄여야 하니 처음부터 짧게 쓰세요.
+
+[원문]
+${answer}`;
+  }
+
   async function _runQuick(info) {
     const nick = document.getElementById('qNick').value.trim();
     const btn = document.getElementById('quickBtn');
@@ -320,7 +337,15 @@ ${HONEST_STYLE_RULES}${SPEAK_TONE_RULES}`;
       }
       const cards = _drawQuickCards();
       const raw = await ai(_buildQuickPrompt(info, saju, zPrompt, cards, nick), quickFormat === 'thread' ? 4096 : 8192);
-      const answer = raw.replace(/\[말풍선\]/g, '').replace(/\*\*/g, '').trim();
+      let answer = raw.replace(/\[말풍선\]/g, '').replace(/\*\*/g, '').trim();
+      // 스레드 댓글 500자 제한 — 넘겨 나오면 사주 풀이를 살린 채 480자 안으로 한 번 더 줄인다.
+      if (quickFormat === 'thread' && answer.length > 500) {
+        btn.textContent = '500자에 맞추는 중...';
+        try {
+          const fitted = (await ai(_threadFitPrompt(answer), 2048)).replace(/\[말풍선\]/g, '').replace(/\*\*/g, '').trim();
+          if (fitted && fitted.length < answer.length) answer = fitted;
+        } catch (e) { console.warn('스레드 길이 줄이기 실패:', e.message); }
+      }
       _autoSaveQuickClient(info, { lastAnswer: answer, silent: true });
       const len = answer.length;
       const over = quickFormat === 'thread' && len > 500;
