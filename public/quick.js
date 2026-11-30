@@ -233,6 +233,19 @@ if (typeof window !== 'undefined') {
     });
   }
 
+  // 기본 사주 풀이의 근거 — 앱이 계산한 확정 자료(일간·계절·오행 개수·강약·현재 운 작용)를 그대로 넘긴다.
+  // AI가 오행 개수나 십성을 지어내면 기본 사주 풀이가 틀어지므로, 필요한 줄만 골라 붙인다.
+  function _sajuFacts(saju) {
+    try {
+      const D = root.CheonunDeepSaju;
+      if (!saju || !D || typeof D.analyze !== 'function') return '';
+      return D.analyze(saju).text
+        .split('\n')
+        .filter(l => /^(일간\(본인\)|태어난 계절|오행 개수|강약 판단 재료|원국 안의 합충|대운 흐름|현재 대운·세운)/.test(l))
+        .join('\n');
+    } catch (e) { console.warn('사주 확정 자료 계산 실패:', e.message); return ''; }
+  }
+
   function _buildQuickPrompt(info, saju, zPrompt, cards, nick) {
     const name = nick || '';
     const call = name ? name + '님' : '님';
@@ -240,13 +253,27 @@ if (typeof window !== 'undefined') {
     const thread = quickFormat === 'thread';
     const today = new Date();
     const monthsAhead = [1, 2, 3].map(k => (today.getMonth() + k) % 12 + 1 + '월').join('·');
+    const facts = _sajuFacts(saju);
     const lengthRule = thread
-      ? '• 전체 공백 포함 400~450자. 절대 480자 넘기지 말 것(스레드 댓글 500자 제한).\n• 4~6개의 짧은 문단, 문단마다 1~2문장, 문단 사이 빈 줄.'
-      : '• 전체 공백 포함 900~1300자. 6~8개의 문단, 문단마다 2~3문장, 문단 사이 빈 줄.';
+      ? '• 전체 공백 포함 470~495자. 절대 500자를 넘기지 말 것(스레드 댓글 500자 제한).\n'
+        + '• 그래도 기본 사주 풀이(2번)에 전체의 절반 이상(250자 안팎)을 쓸 것. 그만큼 공감·자미두수·타로는 한 문장씩으로 줄이고, 이렇게 줄여도 사주 풀이는 절대 줄이지 말 것.\n'
+        + '• 4~6개의 짧은 문단, 문단마다 1~2문장, 문단 사이 빈 줄.'
+      : '• 전체 공백 포함 1,300~1,700자. 7~9개의 문단, 문단마다 2~4문장, 문단 사이 빈 줄.\n'
+        + '• 그중 기본 사주 풀이(2번)에 600~800자를 쓸 것 — 이 답변에서 가장 길고 자세한 부분이어야 해요.';
+    const sections = `1) 공감 한 줄 — 질문에 딱 맞춘 짧은 공감 (1문장)\n`
+      + `2) 기본 사주 풀이 — 이 답변에서 가장 길고 정확해야 하는 부분이에요. 아래 네 가지를 이 순서로 꼭 담을 것\n`
+      + `   · 일간과 일주: 일간 이름(무토·경금처럼 쓰는 이름)을 그대로 말하고, 이 사람이 어떤 바탕인지 바로 쉬운 말로 풀기\n`
+      + `   · 오행 균형: 확정 자료의 오행 개수를 근거로 무엇이 강하고 무엇이 부족한지, 그게 성격과 생활에서 어떻게 드러나는지\n`
+      + `   · 타고난 기질과 성향: 그 사주로 살아온 사람이 실제로 어떤 사람인지, 강점과 조심할 점\n`
+      + `   · 지금 대운·세운: 대운과 올해 세운 간지를 그대로 짚고, 이 질문에 어떻게 작용하는지\n`
+      + (zPrompt
+        ? `3) 자미두수 — 명궁·신궁·주성을 근거로 타고난 기질 보강 (한두 문장)\n4) 타로 3장 — 카드 이름을 자연스럽게 언급하며 가까운 3개월 흐름\n5) 종합 결론 — 사주·자미두수·타로를 한 줄로 종합한 결론 + 구체적인 시기("○월쯤") + 지금 할 일 한 가지 + 따뜻한 응원 한 줄`
+        : `3) 타로 3장 — 카드 이름을 자연스럽게 언급하며 가까운 3개월 흐름\n4) 종합 결론 — 사주와 타로를 한 줄로 종합한 결론 + 구체적인 시기("○월쯤") + 지금 할 일 한 가지 + 따뜻한 응원 한 줄`);
 
     return `당신은 30년 경력 명리학·자미두수·타로 통합 상담사 천운입니다.
 ${thread ? '스레드(Threads)' : '인스타그램 DM'}에 올라온 아래 질문에 바로 답글을 답니다.
 사주(타고난 흐름)·자미두수(타고난 기질)·타로(가까운 3개월)를 한 답변 안에 자연스럽게 엮어서, 질문에 대한 결론을 분명히 주세요.
+가장 중요한 건 처음에 나오는 기본 사주 풀이예요. 여기가 짧게 스쳐 지나가면 실패입니다.
 
 ━━━ 질문 원문 ━━━
 ${info.question}
@@ -254,27 +281,25 @@ ${info.question}
 ━━━ 계산 완료된 자료 (임의 재계산·임의 별자리·임의 카드 금지) ━━━
 성별: ${info.gender} / 상담 주제: ${info.topic}
 사주: ${saju.pillarsText} | 일간 ${saju.ilgan} | 현재 대운 ${saju.curDaeun}(${saju.curDaeunAge}세~) | 올해(${saju.thisYear}) 세운 ${saju.seun2026} / 내년(${saju.nextYear}) 세운 ${saju.seun2027} | 현재 ${saju.age}세
+${facts ? '사주 확정 자료(앱 계산 — 오행 개수·강약·합충은 이 자료만 근거로 말할 것):\n' + facts : ''}
 ${zPrompt ? zPrompt : '자미두수: 태어난 시간을 몰라 생략 — 자미두수 이야기는 하지 말 것.'}
 ${info.partnerBirth ? '상대방 생년월일(글에 적혀 있음): ' + info.partnerBirth : ''}
 타로 3장(이번 질문으로 뽑은 카드, 라이더-웨이트 키워드):
 ${cardLines}
 
-━━━ 답변 구성 ━━━
-1) 질문에 대한 짧은 공감 한 줄
-2) 사주로 본 핵심 — 일간·대운·세운 중 하나를 짚고 바로 쉬운 말로 풀기
-${zPrompt ? '3) 자미두수로 본 타고난 성향 한 줄 (명궁 주성 근거)\n4)' : '3)'} 타로로 본 가까운 3개월 흐름 — 카드 이름을 자연스럽게 언급
-${zPrompt ? '5)' : '4)'} 결론 + 구체적인 시기("○월쯤") + 지금 할 일 한 가지
-마지막) 따뜻한 한 줄 응원
+━━━ 답변 구성 (이 순서 그대로, 번호·제목 없이 자연스러운 문단으로) ━━━
+${sections}
 
 ━━━ 규칙 ━━━
 ${lengthRule}
+• ${zPrompt ? '사주·자미두수·타로·종합 네 부분' : '사주·타로·종합 세 부분'}이 모두 나와야 하고, 각 부분은 반드시 끝맺은 문장으로 끝낼 것 — 중간에 끊긴 문장으로 답변을 마치면 실패예요.
 • 오늘은 ${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일. 시기는 반드시 오늘 이후로 말하고, 타로의 "가까운 3개월"은 ${monthsAhead}이다. 이미 지난 달을 앞으로 올 시기처럼 말하지 말 것.
 • ${name ? `호칭은 "${call}".` : '닉네임이 없으니 이름 호칭 없이 자연스럽게 쓸 것("님" 한 글자만 단독으로 쓰지 말 것).'} 한자 절대 금지. [말풍선] 같은 태그·제목·번호·마크다운(**, #) 쓰지 말 것.
 • 공개 댓글이 될 수 있으니 생년월일·나이·태어난 시간 같은 개인정보를 답변에 다시 적지 말 것.
 • 전문용어는 한 문단에 1개까지만, 쓰면 바로 "쉽게 말하면~"으로 풀 것.
 • "~나타냅니다" "~의미합니다" "~시사합니다" "종합적으로" 같은 보고서 말투 금지. 밤하늘·파도·씨앗 같은 일반 비유 금지.
 • 사주와 타로가 서로 다르게 나오면 숨기지 말고 "타고난 흐름은 ~인데 가까운 3개월은 ~" 식으로 둘 다 말할 것.
-${HONEST_STYLE_RULES}`;
+${HONEST_STYLE_RULES}${SPEAK_TONE_RULES}`;
   }
 
   async function _runQuick(info) {
@@ -299,6 +324,7 @@ ${HONEST_STYLE_RULES}`;
       _autoSaveQuickClient(info, { lastAnswer: answer, silent: true });
       const len = answer.length;
       const over = quickFormat === 'thread' && len > 500;
+      const dmSplit = quickFormat !== 'thread' && len > 1000;
       out.innerHTML = `
         <div class="card">
           <div class="card-title">✦ 바로 답변 ${quickFormat === 'thread' ? '(스레드 댓글용)' : '(인스타·DM용)'}</div>
@@ -308,7 +334,7 @@ ${HONEST_STYLE_RULES}`;
           </div>
           <div class="why-bub" id="quickAnswer" style="white-space:pre-wrap;line-height:1.75;font-size:.85rem">${_qEsc(answer)}</div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px">
-            <span style="font-size:.72rem;color:${over ? 'var(--red)' : 'var(--muted)'}">${len}자${over ? ' — 스레드 500자 초과, 다시 답변을 눌러 주세요' : ''}</span>
+            <span style="font-size:.72rem;color:${over ? 'var(--red)' : 'var(--muted)'}">${len}자${over ? ' — 스레드 500자 초과, 다시 답변을 눌러 주세요' : ''}${dmSplit ? ' — 스레드 DM은 1,000자에서 잘려요. 두 통으로 나눠 보내주세요' : ''}</span>
             <button class="copy-all-btn" style="width:auto;margin:0;padding:8px 14px" onclick="navigator.clipboard.writeText(document.getElementById('quickAnswer').innerText).then(()=>snack('복사됨 ✓'))">📋 답변 복사</button>
           </div>
         </div>`;

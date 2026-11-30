@@ -8,10 +8,34 @@
 //     preferPaid === true → 무료 키를 한 번도 돌지 않고 GEMINI_PAID_KEY로 직행.
 //     429/503으로 막힌 무료 키는 60초 쿨다운에 넣어, 몰릴 때 매 요청마다 막힌 키를
 //     다시 찔러 느려지는 현상을 막는다(모든 키가 쿨다운일 때만 재시도/유료 폴백).
+//
+// 2026-12: 답변이 길어져도(기본 사주 풀이 강화) 중간에 끊기지 않게
+//     출력 한도를 넉넉히 주고, 끝까지 써서 잘린 답은 이어받아 붙인다.
 
 const MODEL = 'gemini-3.6-flash';
 const MAX_KEYS = 30;
 const COOLDOWN_MS = 60 * 1000;
+
+// 2026-12: 상담 답변이 길어져도(기본 사주 풀이 강화) 중간에 잘리지 않게 출력 한도를 넉넉히 준다.
+// - 요청이 없으면 넉넉한 기본값을 쓰고, 모델이 그 한도를 거부하면 8192로 낮춰 한 번 더 시도한다.
+// - 그래도 끝까지 써서 잘린 답(finishReason MAX_TOKENS)은 같은 키로 이어받아 붙인다.
+const DEFAULT_MAX_TOKENS = 16384;
+const MAX_OUTPUT_TOKENS = 32768;
+const CONTINUE_ROUNDS = 1;
+const CONTINUE_RULE = '\n\n━━━ 지금까지 쓴 답변 (이어서 쓸 것) ━━━\n';
+const CONTINUE_ASK = '\n\n위 답변 뒤에 이어지는 본문만 출력하세요. 마지막 문장이 중간에 끊겼으면 그 문장을 처음부터 그대로 다시 써서 완성한 뒤 이어 쓰고, 이미 끝난 문장은 다시 쓰지 마세요. 인사말·설명·머리말 없이 본문만, 반드시 완결된 문장으로 끝내세요.';
+
+// 이어받은 답을 앞 답에 붙인다 — 끊긴 문장을 모델이 다시 쓴 경우 겹치는 부분을 지워 이중으로 나오지 않게.
+function mergeContinuation(head, tail) {
+  const h = head.replace(/\s+$/, ''), t = tail.replace(/^\s+/, '');
+  if (!h) return t;
+  if (!t) return h;
+  const max = Math.min(h.length, t.length, 200);
+  for (let k = max; k >= 6; k--) {
+    if (h.slice(-k) === t.slice(0, k)) return h + t.slice(k);
+  }
+  return /[.!?…。\n]$/.test(h) ? h + '\n' + t : h + ' ' + t;
+}
 
 function loadKeys() {
   const keys = [];
@@ -44,7 +68,8 @@ function markCooldown(key) {
 // 2026-08: Gemini 2.5는 답변 전 "생각(thinking)" 단계에서 토큰을 소모하는데,
 // 이게 답변엔 안 보이면서 무료 할당량만 훨씬 빨리 갉아먹는다(체감상 몇 배).
 // thinkingBudget:0으로 꺼서 응답 속도도 빠르게, 할당량 소모도 줄인다.
-async function callGemini(key, prompt, maxTokens) {
+// 한 번의 generateContent 호출 — 답변 글과 끝까지 썼는지(finishReason)를 함께 돌려준다.
+async function requestGemini(key, prompt, maxTokens) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent?key=' + encodeURIComponent(key.trim());
   const res = await fetch(url, {
     method: 'POST',
@@ -52,7 +77,7 @@ async function callGemini(key, prompt, maxTokens) {
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
-        maxOutputTokens: maxTokens || 8192,
+        maxOutputTokens: maxTokens,
         temperature: 0.85,
         thinkingConfig: { thinkingLevel: 'minimal' }
       }
@@ -69,9 +94,40 @@ async function callGemini(key, prompt, maxTokens) {
   const cand = data.candidates?.[0];
   const parts = cand?.content?.parts || [];
   const text = parts.filter(p => p && p.text && !p.thought).map(p => p.text).join('');
+  return { text, finishReason: cand?.finishReason || '' };
+}
+
+async function callGemini(key, prompt, maxTokens) {
+  let budget = Math.min(Math.max(Number(maxTokens) || DEFAULT_MAX_TOKENS, 1024), MAX_OUTPUT_TOKENS);
+  let out;
+  try {
+    out = await requestGemini(key, prompt, budget);
+  } catch (e) {
+    // 모델이 요청한 출력 한도를 받아주지 않으면(400) 검증된 8192로 낮춰 한 번 더 시도한다.
+    if (e.code === 400 && /max.?output.?tokens|output token|token count/i.test(e.message || '')) {
+      budget = 8192;
+      out = await requestGemini(key, prompt, budget);
+    } else throw e;
+  }
+
+  // 끝까지 써서 잘린 답이면 이어받아 붙인다 — 답변이 문장 중간에 끊기지 않게.
+  let text = out.text;
+  let finishReason = out.finishReason;
+  for (let round = 0; round < CONTINUE_ROUNDS && finishReason === 'MAX_TOKENS' && text.trim(); round++) {
+    let cont;
+    try {
+      cont = await requestGemini(key, prompt + CONTINUE_RULE + text + CONTINUE_ASK, budget);
+    } catch (e) {
+      break; // 이어받기에 실패해도 이미 받은 앞부분은 살린다
+    }
+    if (!cont.text.trim()) break;
+    text = mergeContinuation(text, cont.text);
+    finishReason = cont.finishReason;
+  }
+
   if (!text.trim()) {
     // 안전필터 차단·일시 오류 등으로 빈 답이 오면 다음 키로 다시 시도하도록 일시 장애(503)로 취급
-    const err = new Error('AI가 빈 답변을 보냈습니다' + (cand?.finishReason ? ' (' + cand.finishReason + ')' : '') + '. 다시 시도해 주세요.');
+    const err = new Error('AI가 빈 답변을 보냈습니다' + (finishReason ? ' (' + finishReason + ')' : '') + '. 다시 시도해 주세요.');
     err.code = 503;
     throw err;
   }
