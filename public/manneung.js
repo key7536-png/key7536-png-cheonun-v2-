@@ -97,7 +97,7 @@
         '  2) 중심 기운(일간)을 자연물에 비유해 성격을 푼다(예: 을목은 부드럽지만 생명력이 강한 풀이나 꽃). 월지가 더하는 성향까지.\n' +
         '  3~5) 질문과 관련된 십성 구조(식신·상관, 재성, 관성, 인성 등)를 하나씩 뜻을 풀고, 직업이나 상황에 맞는 구체적인 예(직종·방식)를 여러 개 든다. 귀인·신살은 있는 것만 한두 개.\n' +
         '  6) 맞지 않는 환경·방식과 그 이유.\n' +
-        '  7~8) "' + n + '님 사주에서 아쉬운 부분도 솔직히 말씀드리겠습니다."로 시작해 오행 개수를 우리말로(나무 두 개, 불 세 개…) 말하고, 부족한 기운의 의미와 마음·인간관계에서 조심할 점.\n' +
+        '  7~8) "' + n + '님 사주에서 아쉬운 부분도 솔직히 말씀드리겠습니다."로 시작해 오행 개수를 우리말로(나무 두 개, 불 세 개…) 말하고, 부족한 기운의 의미와 마음·인간관계에서 조심할 점. 오행 개수는 위 [원국 상세]의 "오행 개수" 줄에 적힌 숫자를 그대로 옮길 것 — 직접 세면 틀리니 세지 말 것.\n' +
         '  9~12) "이제 ' + n + '님께서 ~ 대운(10년간의 운세 흐름)을 살펴보겠습니다." 현재 나이와 현재 대운(몇 세부터 몇 세까지, 간지, 십성 두 개의 뜻), 원국과의 충·형·원진, 그 시기에 득이 된 점.\n' +
         '  13~16) 다음 대운: 몇 세부터, 전환 시점(연도 전후), 십성 두 개의 뜻, 기회와 부담, 원국과의 충·형. "반드시 ~는 아닙니다"로 단정을 피한다.\n' +
         '  17~21) 세운을 한 해에 한 문단씩 올해(' + today.getFullYear() + '년)부터 ' + (today.getFullYear() + 4) + '년까지 다섯 해 모두 쓴다(올해도 빼지 않는다): "' + (today.getFullYear() + 1) + '년은 (나이)세로 ○○년이며 (천간 십성)과 (지지 십성)이 들어옵니다." 형식, 그해 원국과의 충·형·원진과 현실적인 조언.\n' +
@@ -131,6 +131,13 @@
   }
   function clean(t) { return String(t || '').replace(/\[말풍선\]/g, '').replace(/\*\*/g, '').replace(/^#+\s*/gm, '').trim(); }
 
+  // AI가 오행 개수를 세다 틀린 경우 앱 계산값으로 바로잡는다 — PDF·복붙용 글이라 숫자가 틀리면 그대로 고객에게 나간다.
+  function guardOhaeng(t, saju) {
+    try { if (t && saju && window.CheonunDeepSaju && window.CheonunDeepSaju.fixElementCounts) return window.CheonunDeepSaju.fixElementCounts(t, saju); }
+    catch (e) { console.warn('오행 개수 보정 실패:', e.message); }
+    return t;
+  }
+
   function render() {
     var html = '<div class="card"><div class="card-title" style="display:flex;justify-content:space-between;align-items:center">🧞 ' + esc(lastCtx ? lastCtx.name : '') + '님 만능이 답변<span><button class="btn ghost" style="padding:6px 12px;font-size:.78rem" onclick="mnSaveToClient()">고객 기록에 저장</button></span></div>';
     for (var i = 0; i < history.length; i++) {
@@ -156,8 +163,9 @@
     var btn = followup ? el('mFollowBtn') : el('mGo'); var old = btn.textContent; btn.disabled = true; btn.textContent = '답변 쓰는 중… (30초~1분)';
     lastCtx = p;
     var prompt = buildPrompt(p, facts, labData, question, followup);
+    var _saju = null; try { _saju = window.calcSaju(p.birth, p.hour, p.gender, p.calendar, p.isLeap); } catch (e) {}
     callAi(prompt, lenKey === 'long' ? 16384 : 8192).then(function (text) {
-      history.push({ role: 'user', content: question }); history.push({ role: 'assistant', content: clean(text) });
+      history.push({ role: 'user', content: question }); history.push({ role: 'assistant', content: guardOhaeng(clean(text), _saju) });
       render(); el('mResult').scrollIntoView({ behavior: 'smooth' });
     }).catch(function (e) { el('mError').textContent = e.name === 'AbortError' ? '응답이 늦어요. 다시 눌러 주세요.' : e.message; })
       .finally(function () { sending = false; btn.disabled = false; btn.textContent = old; });

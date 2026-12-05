@@ -329,6 +329,9 @@ ${ch.facts ? '\n[이 장의 추가 자료]\n' + ch.facts + '\n' : ''}
         if (bad2.length < bad.length) { txt = again; bad = bad2; }
       } catch (e) { /* 첫 원고 유지 */ }
     }
+    // AI가 오행 개수를 세다 틀리면 앱 계산값으로 되돌린다(PDF로 나가는 글이라 숫자가 틀리면 안 된다).
+    try { if (window.CheonunDeepSaju && R.data && R.data.saju) txt = CheonunDeepSaju.fixElementCounts(txt, R.data.saju); }
+    catch (e) { console.warn('오행 개수 보정 실패:', e.message); }
     R.texts[ch.key] = txt;
     R.warn[ch.key] = bad;
     saveState();

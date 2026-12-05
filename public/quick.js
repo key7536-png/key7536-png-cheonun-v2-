@@ -246,6 +246,15 @@ if (typeof window !== 'undefined') {
     } catch (e) { console.warn('사주 확정 자료 계산 실패:', e.message); return ''; }
   }
 
+  // AI가 본문에 적은 오행 개수를 앱이 계산한 확정값으로 바로잡는다(0개 → '한 개도 없고' 같은 표현까지).
+  function _guardOhaeng(text, saju) {
+    try {
+      const D = root.CheonunDeepSaju;
+      if (text && saju && D && typeof D.fixElementCounts === 'function') return D.fixElementCounts(text, saju);
+    } catch (e) { console.warn('오행 개수 보정 실패:', e.message); }
+    return text;
+  }
+
   function _buildQuickPrompt(info, saju, zPrompt, cards, nick) {
     const name = nick || '';
     const call = name ? name + '님' : '님';
@@ -264,7 +273,7 @@ if (typeof window !== 'undefined') {
     const sections = `1) 공감 한 줄 — 질문에 딱 맞춘 짧은 공감 (1문장)\n`
       + `2) 기본 사주 풀이 — 이 답변에서 가장 길고 정확해야 하는 부분이에요. 아래 네 가지를 이 순서로 꼭 담을 것\n`
       + `   · 일간과 일주: 일간 이름(무토·경금처럼 쓰는 이름)을 그대로 말하고, 이 사람이 어떤 바탕인지 바로 쉬운 말로 풀기\n`
-      + `   · 오행 균형: 확정 자료의 "오행 개수" 줄에 적힌 숫자를 그대로 옮겨 말할 것(세거나 바꾸지 말 것) — 무엇이 강하고 무엇이 부족한지, 그게 성격과 생활에서 어떻게 드러나는지\n`
+      + `   · 오행 균형: 확정 자료의 "오행 개수" 줄에 적힌 숫자를 그대로 옮겨 말할 것(세거나 바꾸지 말 것). 그 줄 끝의 "말버전" 문구가 그대로 쓴 문장이니 그것을 고치지 말고 옮겨 쓸 것 — 무엇이 강하고 무엇이 부족한지, 그게 성격과 생활에서 어떻게 드러나는지\n`
       + `   · 타고난 기질과 성향: 그 사주로 살아온 사람이 실제로 어떤 사람인지, 강점과 조심할 점\n`
       + `   · 지금 대운·세운: 대운과 올해 세운 간지를 그대로 짚고, 이 질문에 어떻게 작용하는지\n`
       + (zPrompt
@@ -338,11 +347,13 @@ ${answer}`;
       const cards = _drawQuickCards();
       const raw = await ai(_buildQuickPrompt(info, saju, zPrompt, cards, nick), quickFormat === 'thread' ? 4096 : 8192);
       let answer = raw.replace(/\[말풍선\]/g, '').replace(/\*\*/g, '').trim();
+      // AI가 오행 개수를 세다 틀리는 일이 있어 본문을 앱 계산값으로 되돌린다.
+      answer = _guardOhaeng(answer, saju);
       // 스레드 댓글 500자 제한 — 넘겨 나오면 사주 풀이를 살린 채 480자 안으로 한 번 더 줄인다.
       if (quickFormat === 'thread' && answer.length > 500) {
         btn.textContent = '500자에 맞추는 중...';
         try {
-          const fitted = (await ai(_threadFitPrompt(answer), 2048)).replace(/\[말풍선\]/g, '').replace(/\*\*/g, '').trim();
+          const fitted = _guardOhaeng((await ai(_threadFitPrompt(answer), 2048)).replace(/\[말풍선\]/g, '').replace(/\*\*/g, '').trim(), saju);
           if (fitted && fitted.length < answer.length) answer = fitted;
         } catch (e) { console.warn('스레드 길이 줄이기 실패:', e.message); }
       }

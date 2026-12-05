@@ -106,6 +106,101 @@
     return out;
   }
 
+  // ── 오행 개수 확정값 ──
+  // 여덟 글자(시간 모르면 여섯 글자)의 천간·지지를 그대로 세는 것 하나뿐이다. 지장간은 세지 않는다.
+  function elementCounts(saju) {
+    const count = { 목:0, 화:0, 토:0, 금:0, 수:0 };
+    const ps = [saju.yp, saju.mp, saju.dp];
+    if (saju.hp && saju.hp !== '미상') ps.push(saju.hp);
+    ps.forEach(p => {
+      if (!p || p === '미상' || String(p).length < 2) return;
+      count[stemEl(p[0])]++;
+      count[branchEl(p[1])]++;
+    });
+    return count;
+  }
+
+  const ELEM_WORD = { 목:'나무', 화:'불', 토:'흙', 금:'쇠', 수:'물' };
+  const ELEM_ALIAS = { 목:'목', 나무:'목', 화:'화', 불:'화', 토:'토', 흙:'토', 땅:'토', 금:'금', 쇠:'금', 수:'수', 물:'수' };
+  const KO_COUNT = { 0:'0', 1:'한', 2:'두', 3:'세', 4:'네', 5:'다섯', 6:'여섯', 7:'일곱', 8:'여덟', 9:'아홉', 10:'열' };
+  const KO_NUM = { '영':0, '한':1, '하나':1, '일':1, '두':2, '둘':2, '이':2, '세':3, '셋':3, '삼':3, '네':4, '넷':4, '사':4, '다섯':5, '오':5, '여섯':6, '육':6, '일곱':7, '칠':7, '여덟':8, '팔':8, '아홉':9, '구':9, '열':10 };
+
+  // AI에게 그대로 옮겨 쓰라고 주는 말버전 — "나무 0개, 불 0개, 흙 3개, 쇠 2개, 물 3개"
+  function elementWordText(saju) {
+    const c = elementCounts(saju);
+    return EL.map(e => `${ELEM_WORD[e]} ${c[e]}개`).join(', ');
+  }
+
+  function numOf(tok) {
+    if (/^\d+$/.test(tok)) return Number(tok);
+    return Object.prototype.hasOwnProperty.call(KO_NUM, tok) ? KO_NUM[tok] : null;
+  }
+
+  const EL_ALT = '나무|목|화|불|토|흙|땅|금|쇠|수|물';
+  const NUM_ALT = '다섯|여섯|일곱|여덟|하나|아홉|둘|셋|넷|두|세|네|한|영|일|이|삼|사|오|육|칠|팔|구';
+  const SAFE_EL = ['목', '화', '토', '금', '수'];   // 한 글자 오행 이름은 사주 문맥에서만 쓰인다
+
+  // AI 본문에 적힌 오행 개수를 앱이 계산한 확정값으로 되돌린다.
+  // 모델이 "화 0개"를 "화 1개"처럼 세다 틀리는 일이 있어서, 프롬프트 지시만으로는 막히지 않는다.
+  // 숫자가 틀린 곳만 바꾸고, 이미 맞는 문구는 그대로 둔다.
+  // '물 두 개를 마셔요' 같은 생활 속 셈은 건드리지 않도록, 한 글자 오행 이름이 아니면
+  // 그 문장에 '오행·기운'이나 다른 오행 개수가 함께 있을 때만 고친다.
+  function fixElementCounts(text, saju) {
+    if (!text || !saju) return text;
+    let count;
+    try { count = elementCounts(saju); } catch (e) { return text; }
+    const countRe = /(나무|목|화|불|토|흙|땅|금|쇠|수|물)(\s*기운)?(\s*[은는이가의]?\s*)(다섯|여섯|일곱|여덟|하나|아홉|둘|셋|넷|두|세|네|한|영|일|이|삼|사|오|육|칠|팔|구|\d+)\s*개(이고|이며|예요|이에요|입니다|이예요|고|,|\.|·|\/)?((?:도\s*)?없(?:어요|습니다|고|다|음|이)?)?/g;
+    const pairRe = /(나무|목|화|불|토|흙|땅|금|쇠|수|물)\s*(?:기운)?\s*[은는이가의]?\s*(?:다섯|여섯|일곱|여덟|하나|아홉|둘|셋|넷|두|세|네|한|영|일|이|삼|사|오|육|칠|팔|구|\d+)\s*개/g;
+    const listRe = /(?:(?:나무|목|화|불|토|흙|땅|금|쇠|수|물)\s*\d+\s*[,·\/]\s*){2,}(?:나무|목|화|불|토|흙|땅|금|쇠|수|물)\s*\d+/g;
+    const itemRe = /(나무|목|화|불|토|흙|땅|금|쇠|수|물)(\s*)(\d)/g;
+    const sentenceOf = (from, to) => {
+      const cut = /[.!?。\n]/;
+      let a = from; while (a > 0 && !cut.test(text[a - 1])) a--;
+      let b = to; while (b < text.length && !cut.test(text[b])) b++;
+      return text.slice(a, b);
+    };
+    let out = text.replace(countRe, (m, el, gi, mid, numTok, unit, neg, offset) => {
+      const target = count[ELEM_ALIAS[el]];
+      if (target == null) return m;
+      const said = numOf(numTok);
+      if (said === target) return m;
+      if (SAFE_EL.indexOf(el) < 0) {
+        const sent = sentenceOf(offset, offset + m.length);
+        const others = (sent.match(pairRe) || []).length;
+        if (!/오행|기운/.test(sent) && others < 2) return m;
+      }
+      const head = `${el}${gi || ''}${mid || ''}`;
+      const num = target === 0 ? '0' : (KO_COUNT[target] || String(target));
+      if (neg) return target === 0 ? m : `${head}${num} 개${unit || ''}`;   // '한 개도 없고'는 이미 0을 뜻한다
+      if (target === 0) {
+        if (unit === '이고' || unit === '이며' || unit === '고') return `${head}한 개도 없고`;
+        if (unit === ',') return `${head}한 개도 없고,`;
+        if (unit === '예요' || unit === '이에요' || unit === '이예요' || unit === '입니다') return `${head}한 개도 없어요`;
+        if (unit === '.') return `${head}한 개도 없어요.`;
+        return `${head}0개${unit || ''}`;
+      }
+      return `${head}${num} 개${unit || ''}`;
+    });
+    // 목록으로 적은 경우("목 0, 화 1, 토 3, 금 2, 수 3")도 고친다 — 오행 이름이 두 개 이상 이어지는 묶음만.
+    out = out.replace(listRe, run => run.replace(itemRe, (mm, el, sp, d) => {
+      const target = count[ELEM_ALIAS[el]];
+      if (target == null || Number(d) === target) return mm;
+      return `${el}${sp}${target}`;
+    }));
+    return out;
+  }
+
+  // 고치기 전에 무엇이 틀렸는지 알려주는 점검용(화면 경고·기록용)
+  function checkElementCounts(text, saju) {
+    if (!text || !saju) return [];
+    const fixed = fixElementCounts(text, saju);
+    const out = [];
+    const re = /(나무|목|화|불|토|흙|땅|금|쇠|수|물)\s*(?:기운)?\s*[은는이가의]?\s*(?:\d+|다섯|여섯|일곱|여덟|하나|아홉|둘|셋|넷|두|세|네|한|영|일|이|삼|사|오|육|칠|팔|구)\s*개/g;
+    const before = text.match(re) || [], after = fixed.match(re) || [];
+    before.forEach((b, i) => { if (after[i] !== b) out.push(`${b} → ${after[i]}`); });
+    return out;
+  }
+
   function analyze(saju) {
     const hasHour = saju.hp && saju.hp !== '미상';
     const day = saju.dp[0];
@@ -122,8 +217,7 @@
       return `${p.label} ${p.stem}${p.branch}: 천간 ${p.stem}(${stemEl(p.stem)}, ${stemGod}) / 지지 ${p.branch}(${branchEl(p.branch)}, ${tenGod(day, jj[jj.length - 1])}, 십이운성 ${twelveStage(day, p.branch)}) / 지장간 ${jj.map(s => s + '(' + tenGod(day, s) + ')').join('·')}`;
     });
 
-    const count = { 목:0, 화:0, 토:0, 금:0, 수:0 };
-    pillars.forEach(p => { count[stemEl(p.stem)]++; count[branchEl(p.branch)]++; });
+    const count = elementCounts(saju);
 
     // 신강/신약 판단 재료: 나를 돕는 글자(비겁·인성) 수와 득령·득지
     const helps = el => { const r = (EL.indexOf(el) - EL.indexOf(stemEl(day)) + 5) % 5; return r === 0 || r === 4; };
@@ -172,7 +266,7 @@
         `태어난 계절(월지 ${monthB}): ${SEASON[monthB]} / 월지 오행 ${branchEl(monthB)}`,
         ...pillarLines,
         hasHour ? '' : '시주: 태어난 시간을 몰라 없음(3주 6자). 시주 글자를 절대 만들어 넣지 말 것.',
-        `오행 개수(${hasHour ? '8' : '6'}글자 기준): ${EL.map(e => e + ' ' + count[e]).join(', ')}`,
+        `오행 개수(${hasHour ? '8' : '6'}글자 기준): ${EL.map(e => e + ' ' + count[e]).join(', ')} — 말할 때는 이 숫자만 그대로 옮길 것(직접 세면 틀림). 말버전: ${EL.map(e => ELEM_WORD[e] + ' ' + count[e] + '개').join(', ')}`,
         `강약 판단 재료: 나를 돕는 글자(비겁·인성) ${helpCnt}/${total}개, 득령(월지가 돕는가) ${helps(branchEl(monthB)) ? '예' : '아니오'}, 득지(일지가 돕는가) ${helps(branchEl(saju.dp[1])) ? '예' : '아니오'}`,
         `원국 안의 합충형파해: ${inner.length ? inner.join(' / ') : '눈에 띄는 것 없음'}`,
         `대운 흐름: ${daeunFlow}`,
@@ -226,7 +320,7 @@
     return { rows, count };
   }
 
-  const api = { analyze, tenGod, twelveStage, gongmang, luckFacts, chartTable };
+  const api = { analyze, tenGod, twelveStage, gongmang, luckFacts, chartTable, elementCounts, elementWordText, fixElementCounts, checkElementCounts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.CheonunDeepSaju = api;
 })(typeof window !== 'undefined' ? window : globalThis);

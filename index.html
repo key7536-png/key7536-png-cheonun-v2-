@@ -997,7 +997,8 @@ async function startConsulting(){
       prompt = buildSajuPrompt(name, gender, birth, hour, topic, q, partnerInfo, calendar, isLeap);
     }
 
-    const txt = await ai(prompt, consultMode==='deep' ? 16384 : 8192);
+    const _gSaju = consultMode==='tarot' ? null : calcSaju(birth,hour,gender,calendar,isLeap);
+    const txt = guardOhaeng(await ai(prompt, consultMode==='deep' ? 16384 : 8192), _gSaju);
     const bubs = consultMode==='deep' ? [] : parseBubs(txt);
 
     // 사주 명식표 먼저 렌더링 (사주/사주+타로 모드)
@@ -1372,6 +1373,14 @@ const SPEAK_TONE_RULES = `
 • 글은 반드시 마지막 문장까지 완결할 것 — 중간에 끊긴 문장으로 끝내면 실패예요.
 `;
 
+// AI가 본문에 적은 오행 개수를 앱 계산값으로 바로잡는다 — 프롬프트로 '그대로 옮겨 쓰라'고 해도 모델이 세다 틀리는 일이 있다.
+function guardOhaeng(txt, saju){
+  try{
+    if(txt && saju && window.CheonunDeepSaju && typeof CheonunDeepSaju.fixElementCounts === 'function') return CheonunDeepSaju.fixElementCounts(txt, saju);
+  }catch(e){ console.warn('오행 개수 보정 실패:', e.message); }
+  return txt;
+}
+
 // 사주 명식을 앱이 계산한 확정 자료로 붙여 준다 — 기본 사주 풀이의 근거(오행 개수·강약·합충)가 흔들리지 않게.
 function sajuFactText(saju){
   try{
@@ -1496,7 +1505,7 @@ ${sajuInfo}${_sZiweiPrompt}
 • [말풍선] 태그로 ${_sZiweiPrompt ? '정확히 7개' : '정확히 6개'}. 미만이면 실패.
 • 말풍선 하나에 2~3문장. 짧고 임팩트 있게. 단, 기본 사주 풀이 말풍선 두 개는 3~4문장으로 충분히.
 • 한자 절대 금지. ${name}님 호칭. 존댓말이지만 친근하게.
-• 첫 두 말풍선에서 일간(무토·경금처럼 일상에서 쓰는 이름으로)과 일주, 오행 개수를 반드시 짚을 것 — 확정 자료의 \"오행 개수\" 숫자를 그대로 옮겨 쓸 것(세거나 바꾸면 실패).
+• 첫 두 말풍선에서 일간(무토·경금처럼 일상에서 쓰는 이름으로)과 일주, 오행 개수를 반드시 짚을 것 — 확정 자료의 \"오행 개수\" 숫자를 그대로 옮겨 쓸 것(세거나 바꾸면 실패). 그 줄 끝의 \"말버전\"이 그대로 쓸 문장이니 숫자를 고치지 말 것.
 • 흐름: 기본 사주(일간·일주) → 오행 균형·타고난 기질 → ${_sZiweiPrompt ? '자미두수 기질 → ' : ''}지금 운(대운·세운) → 시기 → 조언 → 응원
 
 [말풍선]
@@ -1654,7 +1663,7 @@ ${meaningStr}
 • 한자 절대 금지. ${name}님 호칭.
 • 말풍선마다 내용이 자연스럽게 이어져야 함 (대화처럼).
 • 비유로 때우지 말고, 매 말풍선마다 실제 명식 요소(오행/일간/대운/세운${_bZiweiPrompt ? '/명궁·신궁·주성' : ''}/카드) 중 하나를 구체적으로 짚어서 "이게 무슨 말이냐면~" 식으로 풀어줄 것.
-• 첫 두 말풍선에서 일간(무토·경금처럼 일상에서 쓰는 이름으로)·일주와 오행 개수를 반드시 짚을 것 — 확정 자료에 있는 것만.
+• 첫 두 말풍선에서 일간(무토·경금처럼 일상에서 쓰는 이름으로)·일주와 오행 개수를 반드시 짚을 것 — 확정 자료의 \"오행 개수\" 줄 숫자만 그대로 옮길 것(직접 세거나 바꾸면 실패). 그 줄 끝의 \"말버전\"이 그대로 쓸 문장이다.
 
 [말풍선]
 기본 사주 풀이 - 일간과 일주: "${name}님 사주 보자마자~", "어, 이 일간이~" 식으로 일간과 일주를 짚으며 타고난 바탕을 3~4문장으로 제대로 풀기. 일간 성질이 성격으로 어떻게 나타나는지 구체적으로.
@@ -1803,7 +1812,7 @@ ${ctx}
 
   try{
     const txt = await ai(prompt, 4096);
-    const answer = txt.replace(/\[말풍선\]/g,'').trim();
+    const answer = guardOhaeng(txt, info.saju).replace(/\[말풍선\]/g,'').trim();
     box.innerHTML += `<div class="msg ai"><div class="bubble">${escapeHtml(answer).replace(/\n/g,'<br>')}<br><button onclick="navigator.clipboard.writeText(this.parentElement.innerText.replace('복사','').trim()).then(()=>snack('복사됨 ✓'))" style="font-size:.65rem;color:var(--muted);background:none;border:none;cursor:pointer;margin-top:4px">복사</button></div></div>`;
     box.scrollTop = box.scrollHeight;
     chatHistory.push({role:'assistant', content: answer});
@@ -2011,7 +2020,7 @@ ${ziweiPrompt ? '7' : '6'}. [타로 보강] 위에서 뽑힌 타로 카드를 "�
 • 소리 내서 읽었을 때 안 어색해야 함. 눈으로 읽는 글이 아니라 입으로 말하는 대사.`;
 
   try{
-    const txt = await ai(prompt, 8192);
+    const txt = guardOhaeng(await ai(prompt, 8192), saju);
     const bubs = parseBubs(txt);
 
     // 로딩 제거
@@ -2272,7 +2281,7 @@ ${HONEST_STYLE_RULES}${SPEAK_TONE_RULES}
 카카오톡 대화체 2문장. "사실~" 또는 "있잖아요~"로 시작.${clientName?` ${clientName}님 호칭.`:''}`;
 
   try{
-    const txt = await ai(prompt, 4096);
+    const txt = guardOhaeng(await ai(prompt, 4096), lastConsultInfo && lastConsultInfo.saju);
     window._lastWhyTxt = txt;
 
     // ── 섹션 파싱 (인덱스 방식 — 가장 안정적) ──
