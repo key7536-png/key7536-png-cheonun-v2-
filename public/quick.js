@@ -237,7 +237,7 @@ if (typeof window !== 'undefined') {
   // AI가 오행 개수나 십성을 지어내면 기본 사주 풀이가 틀어지므로, 필요한 줄만 골라 붙인다.
   function _sajuFacts(saju) {
     try {
-      const D = root.CheonunDeepSaju;
+      const D = window.CheonunDeepSaju;   // 이 블록은 IIFE 밖이라 root가 없다(그동안 확정 자료가 빠져 있었다)
       if (!saju || !D || typeof D.analyze !== 'function') return '';
       return D.analyze(saju).text
         .split('\n')
@@ -249,7 +249,7 @@ if (typeof window !== 'undefined') {
   // AI가 본문에 적은 오행 개수를 앱이 계산한 확정값으로 바로잡는다(0개 → '한 개도 없고' 같은 표현까지).
   function _guardOhaeng(text, saju) {
     try {
-      const D = root.CheonunDeepSaju;
+      const D = window.CheonunDeepSaju;
       if (text && saju && D && typeof D.fixElementCounts === 'function') return D.fixElementCounts(text, saju);
     } catch (e) { console.warn('오행 개수 보정 실패:', e.message); }
     return text;

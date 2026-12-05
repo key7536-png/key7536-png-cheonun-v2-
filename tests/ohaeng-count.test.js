@@ -64,4 +64,11 @@ assert(diffs[0].startsWith('화가 1개'));
 // saju가 없으면 원문 그대로(타로 모드 등)
 assert.equal(fixElementCounts('화가 1개예요.', null), '화가 1개예요.');
 
+// ── 3. quick.js UI 블록은 IIFE 밖이라 root를 쓸 수 없다 ──
+// root.CheonunDeepSaju로 쓰면 ReferenceError가 try/catch에 삼켜져 확정 자료가 조용히 빠진다(2026-12-06 원인).
+const quickSrc = fs.readFileSync('public/quick.js', 'utf8');
+const uiBlock = quickSrc.slice(quickSrc.indexOf('// ── 이하 브라우저 UI 전용 ──'));
+assert(!/\broot\./.test(uiBlock), 'quick.js UI 블록에서 root 참조 금지(window 사용)');
+assert(uiBlock.includes('window.CheonunDeepSaju'), 'quick.js UI 블록은 window.CheonunDeepSaju를 봐야 한다');
+
 console.log('ohaeng count tests passed');
